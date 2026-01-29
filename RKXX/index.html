@@ -1,0 +1,536 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>人口信息管理系统</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        .loading-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(255,255,255,0.95);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 9999;
+            transition: opacity 0.3s ease;
+        }
+
+        .loading-spinner {
+            width: 50px;
+            height: 50px;
+            border: 4px solid #f3f3f3;
+            border-top: 4px solid #667eea;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        .loading-text {
+            margin-top: 20px;
+            color: #667eea;
+            font-size: 16px;
+            font-weight: bold;
+        }
+
+        .login-container {
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            padding: 20px;
+        }
+
+        .login-box {
+            background: white;
+            padding: 40px;
+            border-radius: 10px;
+            box-shadow: 0 10px 40px rgba(0,0,0,0.1);
+            width: 100%;
+            max-width: 400px;
+        }
+
+        .login-box h2 {
+            text-align: center;
+            margin-bottom: 30px;
+            color: #333;
+            font-size: 24px;
+        }
+
+        .form-group {
+            margin-bottom: 20px;
+        }
+
+        .form-group label {
+            display: block;
+            margin-bottom: 8px;
+            color: #555;
+            font-weight: 500;
+        }
+
+        .form-group input {
+            width: 100%;
+            padding: 12px;
+            border: 1px solid #ddd;
+            border-radius: 6px;
+            font-size: 14px;
+            transition: border-color 0.3s;
+        }
+
+        .form-group input:focus {
+            outline: none;
+            border-color: #667eea;
+        }
+
+        .btn {
+            padding: 12px 24px;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 14px;
+            font-weight: 500;
+            transition: all 0.3s;
+        }
+
+        .btn-primary {
+            background: #667eea;
+            color: white;
+            width: 100%;
+        }
+
+        .btn-primary:hover {
+            background: #5568d3;
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(102,126,234,0.4);
+        }
+
+        .btn-full {
+            width: 100%;
+        }
+    </style>
+    <link rel="stylesheet" href="style.css">
+    <link rel="preload" href="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js" as="script">
+</head>
+<body>
+    <div class="loading-overlay" id="loadingOverlay" style="display: none;">
+        <div class="loading-spinner"></div>
+        <div class="loading-text">正在加载...</div>
+    </div>
+    
+    <div class="login-container" id="loginContainer">
+        <div class="login-box">
+            <h2>人口信息管理系统</h2>
+            <form id="loginForm">
+                <div class="form-group">
+                    <label for="loginUsername">用户名：</label>
+                    <input type="text" id="loginUsername" name="username" required>
+                </div>
+                <div class="form-group">
+                    <label for="loginPassword">密码：</label>
+                    <input type="password" id="loginPassword" name="password" required>
+                </div>
+                <button type="submit" class="btn btn-primary btn-full">登录</button>
+            </form>
+        </div>
+    </div>
+    
+    <div class="container" id="mainContainer">
+        <div class="header-bar">
+            <h1>人口信息管理系统</h1>
+            <div class="user-info">
+                <span id="currentUser"></span>
+                <button class="btn btn-change-password" id="changePasswordBtn">修改密码</button>
+                <button class="btn btn-logout" id="logoutBtn">退出登录</button>
+            </div>
+        </div>
+        
+        <div class="action-bar">
+            <button class="btn btn-add" id="addBtn">添加人口信息</button>
+            <button class="btn btn-user-manage" id="userManageBtn" style="display: none;">用户管理</button>
+            <button class="btn btn-batch-delete" id="batchDeleteBtn" style="display: none;">批量删除</button>
+            <button class="btn btn-clear-all" id="clearAllBtn" style="display: none;">清空所有数据</button>
+        </div>
+        
+        <div class="table-section">
+            <h2>人口信息列表</h2>
+            <div class="search-box">
+                <input type="text" id="searchInput" placeholder="搜索姓名、身份证号码、电话号码或户主姓名...">
+                <button type="button" class="btn btn-search" id="searchBtn">搜索</button>
+                <button type="button" class="btn btn-secondary" id="clearSearchBtn">清除</button>
+                <button type="button" class="btn btn-export" id="exportBtn">导出Excel</button>
+                <button type="button" class="btn btn-import" id="importBtn">导入Excel</button>
+                <input type="file" id="importFile" accept=".csv,.xlsx,.xls" style="display: none;">
+            </div>
+            <div class="table-wrapper">
+                <table id="populationTable">
+                    <thead>
+                        <tr>
+                            <th class="col-checkbox" id="headerCheckboxCell"><input type="checkbox" id="selectAllCheckbox"></th>
+                            <th class="col-index">序号</th>
+                            <th class="col-name">户主姓名</th>
+                            <th class="col-name">姓名</th>
+                            <th>身份证号码</th>
+                            <th>电话号码</th>
+                            <th>与户主关系</th>
+                            <th>现住地址</th>
+                            <th>人员状态</th>
+                            <th>所属网格</th>
+                        </tr>
+                    </thead>
+                    <tbody id="tableBody">
+                    </tbody>
+                </table>
+            </div>
+            <div class="empty-message" id="emptyMessage">
+                暂无数据，请添加人口信息
+            </div>
+            <div class="pagination" id="pagination">
+                <button class="pagination-btn" id="prevPage" disabled>上一页</button>
+                <span class="pagination-info">第 <span id="currentPage">1</span> 页 / 共 <span id="totalPages">1</span> 页</span>
+                <span class="pagination-jump">
+                    <input type="number" id="jumpPageInput" min="1" placeholder="页码" style="width: 60px; padding: 8px; border: 1px solid #ddd; border-radius: 4px;">
+                    <button class="pagination-btn" id="jumpPageBtn">跳转</button>
+                </span>
+                <button class="pagination-btn" id="nextPage">下一页</button>
+            </div>
+        </div>
+    </div>
+    
+    <div class="modal" id="formModal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2 id="modalTitle">添加人口信息</h2>
+                <button class="modal-close" id="closeModal">&times;</button>
+            </div>
+            <div class="modal-body">
+                <form id="populationForm">
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="householdName">户主姓名：</label>
+                            <input type="text" id="householdName" name="householdName" required>
+                        </div>
+                        
+                        <div class="form-group">
+                            <label for="name">姓名：</label>
+                            <input type="text" id="name" name="name" required>
+                        </div>
+                    </div>
+                    
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="idNumber">身份证号码：</label>
+                            <input type="text" id="idNumber" name="idNumber" required pattern="[0-9X]{18}" title="请输入18位身份证号码">
+                        </div>
+                        
+                        <div class="form-group">
+                            <label for="gender">性别：</label>
+                            <select id="gender" name="gender">
+                                <option value="">请选择</option>
+                                <option value="男">男</option>
+                                <option value="女">女</option>
+                            </select>
+                        </div>
+                    </div>
+                    
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="age">年龄：</label>
+                            <input type="number" id="age" name="age" min="0" max="150" readonly>
+                        </div>
+                        
+                        <div class="form-group">
+                            <label for="phoneNumber">电话号码：</label>
+                            <input type="tel" id="phoneNumber" name="phoneNumber" required pattern="[0-9]{11}" title="请输入11位电话号码">
+                        </div>
+                    </div>
+                    
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="relation">与户主关系：</label>
+                            <select id="relation" name="relation">
+                                <option value="">请选择</option>
+                                <option value="户主">户主</option>
+                                <option value="配偶">配偶</option>
+                                <option value="父亲">父亲</option>
+                                <option value="母亲">母亲</option>
+                                <option value="儿子">儿子</option>
+                                <option value="女儿">女儿</option>
+                                <option value="孙子">孙子</option>
+                                <option value="孙女">孙女</option>
+                                <option value="外孙子">外孙子</option>
+                                <option value="外孙女">外孙女</option>
+                                <option value="儿媳">儿媳</option>
+                                <option value="女婿">女婿</option>
+                                <option value="孙儿媳">孙儿媳</option>
+                                <option value="孙女婿">孙女婿</option>
+                                <option value="其他">其他</option>
+                            </select>
+                        </div>
+                        
+                        <div class="form-group">
+                            <label for="currentAddress">现住地址：</label>
+                            <input type="text" id="currentAddress" name="currentAddress" required>
+                        </div>
+                    </div>
+                    
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="registeredAddress">户籍地址：</label>
+                            <input type="text" id="registeredAddress" name="registeredAddress">
+                        </div>
+                        
+                        <div class="form-group">
+                            <label for="politicalStatus">政治面貌：</label>
+                            <select id="politicalStatus" name="politicalStatus">
+                                <option value="">请选择</option>
+                                <option value="中共党员">中共党员</option>
+                                <option value="共青团员">共青团员</option>
+                                <option value="群众">群众</option>
+                                <option value="民主党派">民主党派</option>
+                                <option value="无党派人士">无党派人士</option>
+                            </select>
+                        </div>
+                    </div>
+                    
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="ethnicity">民族：</label>
+                            <input type="text" id="ethnicity" name="ethnicity" placeholder="如：汉族">
+                        </div>
+                        
+                        <div class="form-group">
+                            <label for="personnelStatus">人员状态：</label>
+                            <select id="personnelStatus" name="personnelStatus">
+                                <option value="">请选择</option>
+                                <option value="常住">常住</option>
+                                <option value="死亡">死亡</option>
+                                <option value="失踪">失踪</option>
+                                <option value="外嫁">外嫁</option>
+                                <option value="离异">离异</option>
+                                <option value="租户">租户</option>
+                                <option value="服役">服役</option>
+                                <option value="服刑">服刑</option>
+                                <option value="空挂户">空挂户</option>
+                            </select>
+                        </div>
+                    </div>
+                    
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="education">文化程度：</label>
+                            <select id="education" name="education">
+                                <option value="">请选择</option>
+                                <option value="学龄前">学龄前</option>
+                                <option value="小学">小学</option>
+                                <option value="初中">初中</option>
+                                <option value="高中">高中</option>
+                                <option value="中专">中专</option>
+                                <option value="大专">大专</option>
+                                <option value="本科">本科</option>
+                                <option value="研究生及以上">研究生及以上</option>
+                            </select>
+                        </div>
+                        
+                        <div class="form-group">
+                            <label for="region">所属区域：</label>
+                            <select id="region" name="region">
+                                <option value="">请选择</option>
+                                <option value="县内">县内</option>
+                                <option value="省内县外">省内县外</option>
+                                <option value="省外">省外</option>
+                                <option value="国外">国外</option>
+                            </select>
+                        </div>
+                    </div>
+                    
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="basicInfo">基本信息：</label>
+                            <input type="text" id="basicInfo" name="basicInfo">
+                        </div>
+                        
+                        <div class="form-group">
+                            <label for="specialPersonnel">特殊人员：</label>
+                            <div class="custom-select-container" id="specialPersonnelContainer">
+                                <input type="text" id="specialPersonnel" name="specialPersonnel" placeholder="请选择">
+                                <div class="select-dropdown" id="specialPersonnelDropdown">
+                                    <div class="select-option" data-value="脱贫户">脱贫户</div>
+                                    <div class="select-option" data-value="监测户">监测户</div>
+                                    <div class="select-option" data-value="计生户">计生户</div>
+                                    <div class="select-option" data-value="城市低保人员">城市低保人员</div>
+                                    <div class="select-option" data-value="农村低保人员">农村低保人员</div>
+                                    <div class="select-option" data-value="住房租赁补贴人员">住房租赁补贴人员</div>
+                                    <div class="select-option" data-value="残疾人员">残疾人员</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="verifyDate">核实日期：</label>
+                            <input type="date" id="verifyDate" name="verifyDate">
+                        </div>
+                        
+                        <div class="form-group">
+                            <label for="gridArea">所属网格：</label>
+                            <input type="text" id="gridArea" name="gridArea">
+                        </div>
+                    </div>
+                    
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="gridMember">网格员：</label>
+                            <input type="text" id="gridMember" name="gridMember">
+                        </div>
+                        
+                        <div class="form-group">
+                            <label for="contactMethod">网格员联系方式：</label>
+                            <input type="text" id="contactMethod" name="contactMethod">
+                        </div>
+                    </div>
+                    
+                    <div class="form-group">
+                        <label for="remark">备注：</label>
+                        <textarea id="remark" name="remark" rows="3"></textarea>
+                    </div>
+                    
+                    <div class="form-buttons">
+                        <button type="submit" class="btn btn-primary">添加</button>
+                        <button type="button" class="btn btn-secondary" id="resetBtn">重置</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+    
+    <div class="modal" id="userModal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2>用户管理</h2>
+                <button class="modal-close" id="closeUserModal">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="user-form">
+                    <h3>添加新用户</h3>
+                    <form id="userForm">
+                        <div class="form-group">
+                            <label for="newUsername">用户名：</label>
+                            <input type="text" id="newUsername" name="username" required>
+                        </div>
+                        <div class="form-group">
+                            <label for="newPassword">密码：</label>
+                            <input type="password" id="newPassword" name="password" required>
+                        </div>
+                        <div class="form-group">
+                            <label for="userRole">用户角色：</label>
+                            <select id="userRole" name="role">
+                                <option value="user">普通账号</option>
+                                <option value="admin">管理员</option>
+                            </select>
+                        </div>
+                        <button type="submit" class="btn btn-primary">添加用户</button>
+                    </form>
+                </div>
+                <div class="user-list">
+                    <h3>用户列表</h3>
+                    <table id="userTable">
+                        <thead>
+                            <tr>
+                                <th>用户名</th>
+                                <th>角色</th>
+                                <th>操作</th>
+                            </tr>
+                        </thead>
+                        <tbody id="userTableBody">
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <div class="modal" id="changePasswordModal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2>修改密码</h2>
+                <button class="modal-close" id="closeChangePasswordModal">&times;</button>
+            </div>
+            <div class="modal-body">
+                <form id="changePasswordForm">
+                    <div class="form-group">
+                        <label for="oldPassword">原密码：</label>
+                        <input type="password" id="oldPassword" name="oldPassword" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="newPassword1">新密码：</label>
+                        <input type="password" id="newPassword1" name="newPassword1" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="newPassword2">确认新密码：</label>
+                        <input type="password" id="newPassword2" name="newPassword2" required>
+                    </div>
+                    <button type="submit" class="btn btn-primary">确认修改</button>
+                </form>
+            </div>
+        </div>
+    </div>
+    
+    <div class="modal" id="resetPasswordModal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2>重置密码</h2>
+                <button class="modal-close" id="closeResetPasswordModal">&times;</button>
+            </div>
+            <div class="modal-body">
+                <form id="resetPasswordForm">
+                    <input type="hidden" id="resetUsername">
+                    <div class="form-group">
+                        <label>用户名：</label>
+                        <input type="text" id="resetUsernameDisplay" readonly>
+                    </div>
+                    <div class="form-group">
+                        <label for="resetNewPassword">新密码：</label>
+                        <input type="password" id="resetNewPassword" name="newPassword" required>
+                    </div>
+                    <button type="submit" class="btn btn-primary">确认重置</button>
+                </form>
+            </div>
+        </div>
+    </div>
+    
+    <div class="modal" id="detailModal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2>人口信息详情</h2>
+                <button class="modal-close" id="closeDetailModal">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div id="detailContent"></div>
+                <div class="detail-actions">
+                    <button class="btn btn-edit" id="detailEditBtn">编辑</button>
+                    <button class="btn btn-danger" id="detailDeleteBtn">删除</button>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <script src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js" defer></script>
+    <script src="script.js" defer></script>
+</body>
+</html>
